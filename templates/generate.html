@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% block title %}Generate{% endblock %}
+{% block page_title %}Manual Generation{% endblock %}
+
+{% block content %}
+<div class="two-col-grid">
+  <!-- Generation form -->
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Generate Blog Post</h2>
+    </div>
+    <div class="p-4">
+      <div class="form-group">
+        <label class="form-label">Account *</label>
+        <select id="genAccount" class="form-select" onchange="updateAccountInfo()">
+          <option value="">— Select account —</option>
+          {% for acc in accounts %}
+          <option value="{{ acc.id }}"
+                  data-provider="{{ acc.ai_provider }}"
+                  data-model="{{ acc.ai_model }}"
+                  data-category="{{ acc.category }}">
+            {{ acc.name }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div id="accountInfoBox" class="info-box hidden">
+        <div class="info-row"><span>Category</span><strong id="infoCategory">—</strong></div>
+        <div class="info-row"><span>Provider</span><strong id="infoProvider">—</strong></div>
+        <div class="info-row"><span>Model</span><strong id="infoModel">—</strong></div>
+      </div>
+
+      <div class="form-group mt-3">
+        <label class="form-label">Topic Override <span class="text-muted">(optional)</span></label>
+        <input type="text" id="genTopic" class="form-input"
+               placeholder="Leave blank to auto-select from trending topics">
+        <p class="form-hint">When left blank, trends will be scraped for the account's category and a fresh topic selected automatically.</p>
+      </div>
+
+      <label class="toggle-label mt-2">
+        <input type="checkbox" id="genPublish" class="toggle-input">
+        <span class="toggle-track"></span>
+        <span>Auto-publish after generation</span>
+      </label>
+
+      <div class="form-actions mt-4">
+        <button class="btn btn-primary btn-lg" id="genBtn" onclick="runGeneration()">
+          <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clip-rule="evenodd"/></svg>
+          Generate Post
+        </button>
+      </div>
+
+      <!-- Progress -->
+      <div id="genProgress" class="progress-section hidden">
+        <div class="progress-step active" id="step-trends">
+          <span class="step-dot"></span> Scraping trending topics
+        </div>
+        <div class="progress-step" id="step-ai">
+          <span class="step-dot"></span> Generating content with AI
+        </div>
+        <div class="progress-step" id="step-image">
+          <span class="step-dot"></span> Fetching featured image
+        </div>
+        <div class="progress-step" id="step-save">
+          <span class="step-dot"></span> Saving post
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Result preview -->
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Generated Post Preview</h2>
+    </div>
+    <div id="genResult" class="p-4 text-muted">
+      Run the generator to preview the result here.
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function updateAccountInfo() {
+  const sel = document.getElementById('genAccount');
+  const opt = sel.options[sel.selectedIndex];
+  const box = document.getElementById('accountInfoBox');
+  if (!opt.value) { box.classList.add('hidden'); return; }
+  document.getElementById('infoCategory').textContent = opt.dataset.category || '—';
+  document.getElementById('infoProvider').textContent = opt.dataset.provider || '—';
+  document.getElementById('infoModel').textContent = opt.dataset.model || '—';
+  box.classList.remove('hidden');
+}
+
+let _genTimer = null;
+
+async function runGeneration() {
+  const accountId = document.getElementById('genAccount').value;
+  if (!accountId) { showToast('error', 'Please select an account.'); return; }
+
+  const btn = document.getElementById('genBtn');
+  const progress = document.getElementById('genProgress');
+  const result = document.getElementById('genResult');
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-sm"></span> Generating…';
+  progress.classList.remove('hidden');
+  result.innerHTML = '<span class="text-muted">Working…</span>';
+
+  // Animate progress steps
+  const steps = ['step-trends', 'step-ai', 'step-image', 'step-save'];
+  let step = 0;
+  _genTimer = setInterval(() => {
+    if (step > 0) document.getElementById(steps[step - 1]).classList.add('done');
+    if (step < steps.length) {
+      document.getElementById(steps[step]).classList.add('active');
+      step++;
+    }
+  }, 2500);
+
+  try {
+    const r = await fetch('/generate/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        account_id: parseInt(accountId),
+        topic: document.getElementById('genTopic').value.trim() || null,
+        publish: document.getElementById('genPublish').checked,
+      }),
+    });
+    const d = await r.json();
+    clearInterval(_genTimer);
+    steps.forEach(s => {
+      document.getElementById(s).classList.add(d.success ? 'done' : 'error');
+    });
+
+    if (d.success) {
+      const p = d.post;
+      result.innerHTML = `
+        <div class="post-preview">
+          <div class="post-preview-meta">
+            <span class="badge badge-category">${p.category}</span>
+            <span class="badge badge-${p.status}">${p.status}</span>
+            <span class="text-muted">${p.read_time}</span>
+          </div>
+          <h3 class="post-preview-title">${p.title}</h3>
+          <p class="post-preview-summary">${p.summary || ''}</p>
+          <div class="post-preview-actions">
+            <a href="/generate/post/${p.id}" class="btn btn-sm btn-ghost" target="_blank">View Full Post</a>
+            ${p.status === 'draft' ? `<button class="btn btn-sm btn-primary" onclick="publishPost(${p.id}, this)">Publish Now</button>` : ''}
+          </div>
+        </div>`;
+      showToast('success', 'Post generated successfully!');
+    } else {
+      result.innerHTML = `<div class="text-danger"><strong>Generation failed:</strong><br>${d.error}</div>`;
+      showToast('error', d.error);
+    }
+  } catch(e) {
+    clearInterval(_genTimer);
+    result.innerHTML = `<div class="text-danger">Request error: ${e.message}</div>`;
+    showToast('error', e.message);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = `<svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clip-rule="evenodd"/></svg> Generate Post`;
+  }
+}
+
+async function publishPost(postId, btn) {
+  btn.disabled = true; btn.textContent = 'Publishing…';
+  try {
+    const r = await fetch(`/generate/post/${postId}/publish`, {method: 'POST'});
+    const d = await r.json();
+    if (d.success) {
+      btn.textContent = '✓ Published';
+      btn.className = 'btn btn-sm btn-ghost';
+      showToast('success', 'Post published!');
+    } else {
+      btn.disabled = false; btn.textContent = 'Publish Now';
+      showToast('error', 'Publish failed — check logs.');
+    }
+  } catch(e) {
+    btn.disabled = false; btn.textContent = 'Publish Now';
+    showToast('error', e.message);
+  }
+}
+</script>
+{% endblock %}

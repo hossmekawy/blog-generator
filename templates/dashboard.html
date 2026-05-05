@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{{ url_for('generate.index') }}" class="btn btn-primary">
+    <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clip-rule="evenodd"/></svg>
+    Generate Post
+  </a>
+{% endblock %}
+
+{% block content %}
+<!-- Stat cards -->
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-icon stat-icon-blue">
+      <svg viewBox="0 0 20 20" fill="currentColor"><path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM6 8a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+    </div>
+    <div class="stat-body">
+      <div class="stat-value">{{ active_accounts }} <span class="stat-sub">/ {{ total_accounts }}</span></div>
+      <div class="stat-label">Active Accounts</div>
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon stat-icon-green">
+      <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
+    </div>
+    <div class="stat-body">
+      <div class="stat-value">{{ published_posts }}</div>
+      <div class="stat-label">Published Posts</div>
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon stat-icon-yellow">
+      <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clip-rule="evenodd"/></svg>
+    </div>
+    <div class="stat-body">
+      <div class="stat-value">{{ draft_posts }}</div>
+      <div class="stat-label">Drafts</div>
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon stat-icon-red">
+      <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
+    </div>
+    <div class="stat-body">
+      <div class="stat-value">{{ failed_posts }}</div>
+      <div class="stat-label">Failed</div>
+    </div>
+  </div>
+</div>
+
+<div class="two-col-grid">
+  <!-- Recent Posts -->
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Recent Posts</h2>
+      <a href="{{ url_for('logs.index') }}" class="link-muted">View all logs →</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Title</th>
+            <th>Account</th>
+            <th>Status</th>
+            <th>Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for post in recent_posts %}
+          <tr>
+            <td class="td-title">
+              <a href="{{ url_for('generate.view_post', post_id=post.id) }}" class="link-primary">
+                {{ post.title | truncate(55) if post.title else '(untitled)' }}
+              </a>
+            </td>
+            <td>{{ post.account.name if post.account else '—' }}</td>
+            <td><span class="badge badge-{{ post.status }}">{{ post.status }}</span></td>
+            <td class="text-muted">{{ post.created_at.strftime('%b %d, %H:%M') }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="empty-row">No posts generated yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Recent Activity Log -->
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Activity Log</h2>
+      <span class="live-dot" title="Live"></span>
+    </div>
+    <div id="activity-feed" class="activity-feed">
+      {% for log in recent_logs %}
+      <div class="activity-item activity-{{ log.status }}">
+        <div class="activity-dot"></div>
+        <div class="activity-body">
+          <div class="activity-msg">{{ log.message | truncate(90) }}</div>
+          <div class="activity-meta">
+            <span class="badge badge-{{ log.status }} badge-sm">{{ log.action }}</span>
+            <span class="text-muted">{{ log.timestamp.strftime('%H:%M:%S') }}</span>
+          </div>
+        </div>
+      </div>
+      {% else %}
+      <div class="empty-row">No activity yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Active Accounts Overview -->
+<div class="card mt-4">
+  <div class="card-header">
+    <h2 class="card-title">Active Accounts</h2>
+    <a href="{{ url_for('accounts.create') }}" class="btn btn-sm btn-primary">+ Add Account</a>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Account</th>
+          <th>Category</th>
+          <th>AI Provider</th>
+          <th>Model</th>
+          <th>Schedule</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for acc in accounts %}
+        <tr>
+          <td>
+            <div class="account-name">{{ acc.name }}</div>
+            <div class="text-muted text-sm">{{ acc.author_name }} · {{ acc.author_role }}</div>
+          </td>
+          <td><span class="badge badge-category">{{ acc.category }}</span></td>
+          <td>{{ acc.ai_provider | capitalize }}</td>
+          <td class="text-mono text-sm">{{ acc.ai_model }}</td>
+          <td>
+            {% set sched = acc.schedule_dict %}
+            {% if sched.type and sched.type != 'disabled' %}
+              <span class="badge badge-info">{{ sched.type | replace('_', ' ') }}</span>
+            {% else %}
+              <span class="text-muted">—</span>
+            {% endif %}
+          </td>
+          <td>
+            <div class="action-group">
+              <a href="{{ url_for('accounts.edit', account_id=acc.id) }}" class="btn btn-xs btn-ghost">Edit</a>
+              <button class="btn btn-xs btn-primary" onclick="triggerGenerate({{ acc.id }}, '{{ acc.name | e }}')">Generate</button>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="empty-row">No accounts yet. <a href="{{ url_for('accounts.create') }}">Create one →</a></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Quick Generate Modal -->
+<div id="generateModal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Generate Post</h3>
+      <button onclick="closeModal()" class="modal-close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p id="generateModalAccount" class="text-muted mb-3"></p>
+      <label class="form-label">Topic Override <span class="text-muted">(optional)</span></label>
+      <input id="topicOverride" type="text" class="form-input" placeholder="Leave blank to auto-select from trends">
+      <label class="form-label mt-3">
+        <input type="checkbox" id="autoPublish"> Auto-publish after generation
+      </label>
+    </div>
+    <div class="modal-footer">
+      <button onclick="closeModal()" class="btn btn-ghost">Cancel</button>
+      <button id="generateBtn" onclick="runGenerate()" class="btn btn-primary">Generate</button>
+    </div>
+    <div id="generateResult" class="modal-result" style="display:none"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let _activeAccountId = null;
+
+function triggerGenerate(accountId, accountName) {
+  _activeAccountId = accountId;
+  document.getElementById('generateModalAccount').textContent = 'Account: ' + accountName;
+  document.getElementById('topicOverride').value = '';
+  document.getElementById('autoPublish').checked = false;
+  document.getElementById('generateResult').style.display = 'none';
+  document.getElementById('generateModal').style.display = 'flex';
+}
+
+function closeModal() {
+  document.getElementById('generateModal').style.display = 'none';
+}
+
+async function runGenerate() {
+  const btn = document.getElementById('generateBtn');
+  const result = document.getElementById('generateResult');
+  btn.disabled = true;
+  btn.textContent = 'Generating…';
+  result.style.display = 'none';
+
+  const payload = {
+    account_id: _activeAccountId,
+    topic: document.getElementById('topicOverride').value.trim() || null,
+    publish: document.getElementById('autoPublish').checked,
+  };
+
+  try {
+    const resp = await fetch('/generate/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    result.style.display = 'block';
+    if (data.success) {
+      result.className = 'modal-result result-success';
+      result.innerHTML = `<strong>✓ Generated:</strong> ${data.post.title}<br>
+        <small>Status: ${data.post.status} · ${data.post.read_time}</small>`;
+    } else {
+      result.className = 'modal-result result-error';
+      result.textContent = '✗ ' + data.error;
+    }
+  } catch (e) {
+    result.style.display = 'block';
+    result.className = 'modal-result result-error';
+    result.textContent = 'Request failed: ' + e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Generate';
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block title %}API Keys{% endblock %}
+{% block page_title %}API Key Pool{% endblock %}
+
+{% block content %}
+<!-- Provider tabs -->
+<div class="tab-bar">
+  {% for prov_id, prov_data in keys_by_provider.items() %}
+  <button class="tab-btn {% if loop.first %}active{% endif %}"
+          onclick="switchTab('{{ prov_id }}', this)">
+    {{ prov_data.label }}
+    <span class="badge badge-info ml-1">{{ prov_data.key_list | length }}</span>
+  </button>
+  {% endfor %}
+</div>
+
+{% for prov_id, prov_data in keys_by_provider.items() %}
+<div id="tab-{{ prov_id }}" class="tab-panel {% if not loop.first %}hidden{% endif %}">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">{{ prov_data.label }} Keys</h2>
+      <button class="btn btn-primary btn-sm" onclick="showAddKey('{{ prov_id }}')">+ Add Key</button>
+    </div>
+
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Label</th>
+            <th>Key (masked)</th>
+            <th>Status</th>
+            <th>Fail Count</th>
+            <th>Last Used</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for key in prov_data.key_list %}
+          <tr id="key-row-{{ key.id }}">
+            <td>{{ key.label or '—' }}</td>
+            <td class="text-mono">{{ key.masked_key() }}</td>
+            <td>
+              <span class="badge {{ 'badge-published' if key.is_active else 'badge-failed' }} badge-sm">
+                {{ 'Active' if key.is_active else 'Disabled' }}
+              </span>
+              {% if key.fail_count > 3 %}
+              <span class="badge badge-failed badge-sm ml-1">Over limit</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="{{ 'text-danger' if key.fail_count > 3 else '' }}">{{ key.fail_count }}</span>
+            </td>
+            <td class="text-muted text-sm">
+              {{ key.last_used.strftime('%b %d, %H:%M') if key.last_used else 'Never' }}
+            </td>
+            <td>
+              <div class="action-group">
+                <button class="btn btn-xs btn-ghost"
+                        onclick="testKey({{ key.id }}, this)">Test</button>
+                <button class="btn btn-xs btn-ghost"
+                        onclick="toggleKey({{ key.id }}, this)">
+                  {{ 'Disable' if key.is_active else 'Enable' }}
+                </button>
+                {% if key.fail_count > 0 %}
+                <form method="POST" action="{{ url_for('api_keys.reset_fails', key_id=key.id) }}" style="display:inline">
+                  <button class="btn btn-xs btn-ghost">Reset Fails</button>
+                </form>
+                {% endif %}
+                <form method="POST" action="{{ url_for('api_keys.delete', key_id=key.id) }}" style="display:inline"
+                      onsubmit="return confirm('Delete this API key?')">
+                  <button class="btn btn-xs btn-danger">Delete</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="6" class="empty-row">No keys added yet for {{ prov_data.label }}.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endfor %}
+
+<!-- Add Key Modal -->
+<div id="addKeyModal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Add API Key</h3>
+      <button onclick="document.getElementById('addKeyModal').style.display='none'" class="modal-close">&times;</button>
+    </div>
+    <form method="POST" action="{{ url_for('api_keys.add') }}">
+      <div class="modal-body">
+        <input type="hidden" name="provider" id="addKeyProvider">
+        <div class="form-group">
+          <label class="form-label">Label <span class="text-muted">(optional)</span></label>
+          <input type="text" name="label" class="form-input" placeholder="e.g. Primary key, Backup 1">
+        </div>
+        <div class="form-group">
+          <label class="form-label">API Key *</label>
+          <input type="password" name="key_value" class="form-input" required
+                 placeholder="Paste your API key here" autocomplete="new-password">
+        </div>
+        <p class="form-hint" id="addKeyProviderHint"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" onclick="document.getElementById('addKeyModal').style.display='none'"
+                class="btn btn-ghost">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Key</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Test result toast is handled by app.js showToast -->
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PROVIDER_LABELS = {
+  {% for prov_id, prov_data in keys_by_provider.items() %}
+  '{{ prov_id }}': '{{ prov_data.label }}',
+  {% endfor %}
+};
+
+function switchTab(providerId, btn) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + providerId).classList.remove('hidden');
+  btn.classList.add('active');
+}
+
+function showAddKey(providerId) {
+  document.getElementById('addKeyProvider').value = providerId;
+  document.getElementById('addKeyProviderHint').textContent =
+    'Adding key for: ' + (PROVIDER_LABELS[providerId] || providerId);
+  document.getElementById('addKeyModal').style.display = 'flex';
+}
+
+async function testKey(keyId, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Testing…';
+  try {
+    const r = await fetch(`/api-keys/${keyId}/test`, {method: 'POST'});
+    const d = await r.json();
+    showToast(d.success ? 'success' : 'error', d.message);
+  } catch(e) {
+    showToast('error', e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Test';
+  }
+}
+
+async function toggleKey(keyId, btn) {
+  btn.disabled = true;
+  try {
+    const r = await fetch(`/api-keys/${keyId}/toggle`, {method: 'POST'});
+    const d = await r.json();
+    btn.textContent = d.active ? 'Disable' : 'Enable';
+    const row = document.getElementById('key-row-' + keyId);
+    const badge = row.querySelector('.badge');
+    if (badge) {
+      badge.textContent = d.active ? 'Active' : 'Disabled';
+      badge.className = 'badge badge-sm ' + (d.active ? 'badge-published' : 'badge-failed');
+    }
+  } catch(e) {
+    showToast('error', e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+</script>
+{% endblock %}

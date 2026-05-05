@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Logs{% endblock %}
+{% block page_title %}Activity Logs{% endblock %}
+
+{% block content %}
+<!-- Filters -->
+<div class="card mb-4">
+  <form method="GET" class="filter-row p-3">
+    <select name="account_id" class="form-select w-auto">
+      <option value="">All Accounts</option>
+      {% for acc in accounts %}
+      <option value="{{ acc.id }}" {{ 'selected' if account_filter == acc.id|string }}>{{ acc.name }}</option>
+      {% endfor %}
+    </select>
+    <select name="status" class="form-select w-auto">
+      <option value="">All Statuses</option>
+      {% for s in ['success','error','warning','info'] %}
+      <option value="{{ s }}" {{ 'selected' if status_filter == s }}>{{ s | capitalize }}</option>
+      {% endfor %}
+    </select>
+    <select name="action" class="form-select w-auto">
+      <option value="">All Actions</option>
+      {% for a in ['generate','publish','schedule_run','key_test'] %}
+      <option value="{{ a }}" {{ 'selected' if action_filter == a }}>{{ a | replace('_',' ') | capitalize }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary">Filter</button>
+    <a href="{{ url_for('logs.index') }}" class="btn btn-ghost">Clear</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">
+      Log Entries
+      <span class="badge badge-info ml-1">{{ logs.total }}</span>
+    </h2>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Account</th>
+          <th>Action</th>
+          <th>Status</th>
+          <th>Message</th>
+          <th>Post</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs.items %}
+        <tr class="log-row-{{ log.status }}">
+          <td class="text-mono text-sm text-muted text-nowrap">
+            {{ log.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}
+          </td>
+          <td>{{ log.account.name if log.account else '—' }}</td>
+          <td>
+            <span class="badge badge-action">{{ log.action | replace('_', ' ') }}</span>
+          </td>
+          <td>
+            <span class="badge badge-{{ log.status }}">{{ log.status }}</span>
+          </td>
+          <td class="log-message">{{ log.message }}</td>
+          <td>
+            {% if log.post_id %}
+            <a href="{{ url_for('generate.view_post', post_id=log.post_id) }}" class="link-primary text-sm">#{{ log.post_id }}</a>
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="empty-row">No log entries found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  {% if logs.pages > 1 %}
+  <div class="pagination">
+    {% if logs.has_prev %}
+    <a href="{{ url_for('logs.index', page=logs.prev_num, status=status_filter, action=action_filter, account_id=account_filter) }}"
+       class="btn btn-ghost btn-sm">← Prev</a>
+    {% endif %}
+    <span class="text-muted text-sm">Page {{ logs.page }} of {{ logs.pages }}</span>
+    {% if logs.has_next %}
+    <a href="{{ url_for('logs.index', page=logs.next_num, status=status_filter, action=action_filter, account_id=account_filter) }}"
+       class="btn btn-ghost btn-sm">Next →</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

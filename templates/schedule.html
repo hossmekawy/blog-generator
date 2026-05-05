@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% block title %}Schedules{% endblock %}
+{% block page_title %}Generation Schedules{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Account Schedules</h2>
+    <p class="text-muted text-sm">Each account runs independently. All times are UTC.</p>
+  </div>
+
+  {% for acc in accounts %}
+  <div class="schedule-row">
+    <!-- Account info -->
+    <div class="schedule-account">
+      <div class="fw-600">{{ acc.name }}</div>
+      <div class="text-muted text-sm">
+        {% for cat in acc.category_list %}
+          <span class="badge badge-category badge-xs">{{ cat }}</span>
+        {% endfor %}
+        <span class="ml-1">·</span>
+        <span class="ml-1">{{ acc.language | upper }}</span>
+      </div>
+    </div>
+
+    <!-- Current schedule summary -->
+    <div class="schedule-summary">
+      {% set s = acc.schedule_dict %}
+      {% if s.type and s.type != 'disabled' %}
+        <span class="badge badge-info">{{ s.type | replace('_',' ') }}</span>
+        {% if s.times %}<span class="text-muted text-sm ml-1">{{ s.times | join(', ') }}</span>{% endif %}
+        {% if s.time %}<span class="text-muted text-sm ml-1">at {{ s.time }}</span>{% endif %}
+        {% if s.days %}<span class="text-muted text-sm ml-1">{{ s.days | join(', ') }}</span>{% endif %}
+        {% if s.cron %}<code class="text-sm ml-1">{{ s.cron }}</code>{% endif %}
+        {% if s.value %}<span class="text-muted text-sm ml-1">every {{ s.value }} {{ s.unit }}</span>{% endif %}
+      {% else %}
+        <span class="text-muted">Disabled</span>
+      {% endif %}
+    </div>
+
+    <!-- Next run -->
+    <div class="schedule-next">
+      {% if next_runs.get(acc.id) %}
+        <div class="text-xs text-muted">next run</div>
+        <div class="fw-600 text-sm">{{ next_runs[acc.id] }}</div>
+      {% else %}
+        <span class="text-muted text-sm">—</span>
+      {% endif %}
+    </div>
+
+    <!-- Edit button -->
+    <div>
+      <button class="btn btn-sm btn-ghost" onclick="toggleForm({{ acc.id }})">Edit</button>
+    </div>
+
+    <!-- ── Inline schedule editor ───────────────────────────────── -->
+    <div id="form-{{ acc.id }}" class="schedule-form hidden">
+      <form method="POST" action="{{ url_for('schedule.update', account_id=acc.id) }}">
+        {% set s = acc.schedule_dict %}
+
+        <!-- Type selector -->
+        <div class="form-group mb-3">
+          <label class="form-label">Schedule Type</label>
+          <select name="schedule_type" id="stype-{{ acc.id }}" class="form-select w-auto"
+                  onchange="showFields({{ acc.id }}, this.value)">
+            {% set groups_seen = [] %}
+            {% for opt in schedule_types %}
+              {% if opt.get('group') and opt['group'] not in groups_seen %}
+                {% if groups_seen.append(opt['group']) %}{% endif %}
+                <optgroup label="{{ opt['group'] }}">
+              {% endif %}
+              <option value="{{ opt.value }}"
+                      {{ 'selected' if s.type == opt.value or (not s.type and opt.value == 'disabled') }}>
+                {{ opt.label }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Custom interval -->
+        <div id="field-interval-{{ acc.id }}" class="sfield hidden">
+          <div class="inline-fields">
+            <span class="text-muted">Every</span>
+            <input type="number" name="interval_value" class="form-input w-80"
+                   min="1" value="{{ s.value or 1 }}">
+            <select name="interval_unit" class="form-select w-auto">
+              <option value="minutes" {{ 'selected' if s.unit == 'minutes' }}>minutes</option>
+              <option value="hours"   {{ 'selected' if s.unit == 'hours' or not s.unit }}>hours</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Daily times (can add multiple) -->
+        <div id="field-daily-{{ acc.id }}" class="sfield hidden">
+          <label class="form-label">Time(s) — one per line or add more</label>
+          <div id="times-container-{{ acc.id }}" class="times-list">
+            {% set times = s.times if s.times else ['08:00'] %}
+            {% for t in times %}
+            <div class="time-row">
+              <input type="time" name="daily_times" class="form-input w-auto" value="{{ t }}">
+              <button type="button" class="btn btn-xs btn-danger"
+                      onclick="removeTimeRow(this)">×</button>
+            </div>
+            {% endfor %}
+          </div>
+          <button type="button" class="btn btn-xs btn-ghost mt-2"
+                  onclick="addTimeRow('{{ acc.id }}')">+ Add time</button>
+        </div>
+
+        <!-- Simple time (weekdays / weekends) -->
+        <div id="field-simple-{{ acc.id }}" class="sfield hidden">
+          <div class="inline-fields">
+            <label class="form-label">At (UTC)</label>
+            <input type="time" name="simple_time" class="form-input w-auto"
+                   value="{{ s.time or '08:00' }}">
+          </div>
+        </div>
+
+        <!-- Weekly — days of week + time -->
+        <div id="field-weekly-{{ acc.id }}" class="sfield hidden">
+          <label class="form-label mb-2">Days of Week</label>
+          <div class="dow-grid">
+            {% for val, label in days_of_week %}
+            <label class="dow-chip {{ 'selected' if s.days and val in s.days }}">
+              <input type="checkbox" name="weekly_days" value="{{ val }}"
+                     {{ 'checked' if s.days and val in s.days }}
+                     onchange="this.closest('.dow-chip').classList.toggle('selected', this.checked)">
+              {{ label }}
+            </label>
+            {% endfor %}
+          </div>
+          <div class="inline-fields mt-3">
+            <label class="form-label">At (UTC)</label>
+            <input type="time" name="weekly_time" class="form-input w-auto"
+                   value="{{ s.time or '08:00' }}">
+          </div>
+        </div>
+
+        <!-- Monthly — day + time -->
+        <div id="field-monthly-{{ acc.id }}" class="sfield hidden">
+          <div class="inline-fields">
+            <label class="form-label">Day of month</label>
+            <input type="number" name="monthly_day" class="form-input w-80"
+                   min="1" max="28" value="{{ s.day or 1 }}">
+            <label class="form-label">at (UTC)</label>
+            <input type="time" name="monthly_time" class="form-input w-auto"
+                   value="{{ s.time or '08:00' }}">
+          </div>
+        </div>
+
+        <!-- Custom cron -->
+        <div id="field-custom-{{ acc.id }}" class="sfield hidden">
+          <label class="form-label">Cron Expression
+            <a href="https://crontab.guru" target="_blank" class="link-muted ml-1">crontab.guru ↗</a>
+          </label>
+          <input type="text" name="cron_expr" class="form-input text-mono"
+                 value="{{ s.cron or '0 8 * * *' }}"
+                 placeholder="min  hr  day  month  dow"
+                 oninput="updateCronPreview(this, {{ acc.id }})">
+          <div id="cron-preview-{{ acc.id }}" class="form-hint mt-1"></div>
+          <div class="cron-reference mt-2">
+            <span class="text-muted text-xs">Examples:</span>
+            <code class="cron-eg" onclick="setCron('{{ acc.id }}','0 8 * * *')">0 8 * * *</code> daily 8am ·
+            <code class="cron-eg" onclick="setCron('{{ acc.id }}','0 */4 * * *')">0 */4 * * *</code> every 4h ·
+            <code class="cron-eg" onclick="setCron('{{ acc.id }}','0 9 * * 1-5')">0 9 * * 1-5</code> weekdays 9am ·
+            <code class="cron-eg" onclick="setCron('{{ acc.id }}','0 8,14,20 * * *')">0 8,14,20 * * *</code> 3× daily
+          </div>
+        </div>
+
+        <div class="form-actions mt-3">
+          <button type="button" class="btn btn-ghost btn-sm"
+                  onclick="toggleForm({{ acc.id }})">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm">Save Schedule</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% else %}
+  <div class="empty-row p-4">
+    No accounts yet. <a href="{{ url_for('accounts.create') }}">Create one →</a>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- ── Quick reference ──────────────────────────────────────────── -->
+<div class="card mt-4">
+  <div class="card-header"><h2 class="card-title">Quick Reference</h2></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Type</th><th>When it runs</th><th>Best for</th></tr></thead>
+      <tbody>
+        <tr><td>every_15m</td><td>Every 15 minutes</td><td>High-volume testing / news sites</td></tr>
+        <tr><td>every_30m</td><td>Every 30 minutes</td><td>Breaking news publishers</td></tr>
+        <tr><td>every_1h–12h</td><td>Fixed interval</td><td>Regular publishing cadence</td></tr>
+        <tr><td>interval</td><td>Any N minutes or hours</td><td>Custom interval</td></tr>
+        <tr><td>daily</td><td>Specific times each day</td><td>Multi-slot daily publishing</td></tr>
+        <tr><td>weekdays</td><td>Mon–Fri at set time</td><td>Business blogs</td></tr>
+        <tr><td>weekends</td><td>Sat–Sun at set time</td><td>Weekend-only content</td></tr>
+        <tr><td>weekly</td><td>Selected days + time</td><td>e.g. Mon, Wed, Fri</td></tr>
+        <tr><td>monthly</td><td>Specific day of month</td><td>Monthly roundups</td></tr>
+        <tr><td>custom</td><td>Any cron expression</td><td>Advanced scheduling</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Field visibility map
+const FIELD_MAP = {
+  'interval':  ['interval'],
+  'daily':     ['daily'],
+  'weekdays':  ['simple'],
+  'weekends':  ['simple'],
+  'weekly':    ['weekly'],
+  'monthly':   ['monthly'],
+  'custom':    ['custom'],
+};
+const ALL_FIELDS = ['interval','daily','simple','weekly','monthly','custom'];
+
+function toggleForm(id) {
+  const el = document.getElementById('form-' + id);
+  el.classList.toggle('hidden');
+  if (!el.classList.contains('hidden')) {
+    // Show correct fields for current type
+    const sel = document.getElementById('stype-' + id);
+    showFields(id, sel.value);
+  }
+}
+
+function showFields(accId, type) {
+  ALL_FIELDS.forEach(f => {
+    document.getElementById(`field-${f}-${accId}`)?.classList.add('hidden');
+  });
+  const toShow = FIELD_MAP[type] || [];
+  toShow.forEach(f => {
+    document.getElementById(`field-${f}-${accId}`)?.classList.remove('hidden');
+  });
+}
+
+function addTimeRow(accId) {
+  const container = document.getElementById('times-container-' + accId);
+  const div = document.createElement('div');
+  div.className = 'time-row';
+  div.innerHTML = `<input type="time" name="daily_times" class="form-input w-auto" value="12:00">
+    <button type="button" class="btn btn-xs btn-danger" onclick="removeTimeRow(this)">×</button>`;
+  container.appendChild(div);
+}
+
+function removeTimeRow(btn) {
+  const row = btn.closest('.time-row');
+  const container = row.parentElement;
+  if (container.querySelectorAll('.time-row').length > 1) {
+    row.remove();
+  }
+}
+
+function setCron(accId, expr) {
+  const input = document.querySelector(`#field-custom-${accId} input[name="cron_expr"]`);
+  if (input) { input.value = expr; updateCronPreview(input, accId); }
+}
+
+function updateCronPreview(input, accId) {
+  const preview = document.getElementById('cron-preview-' + accId);
+  if (!preview) return;
+  const parts = input.value.trim().split(/\s+/);
+  if (parts.length === 5) {
+    preview.textContent = `✓ Valid cron: ${input.value}`;
+    preview.style.color = 'var(--color-success)';
+  } else {
+    preview.textContent = 'Cron must have 5 fields: minute hour day month weekday';
+    preview.style.color = 'var(--color-danger)';
+  }
+}
+
+// On page load, show correct fields for any open forms
+document.querySelectorAll('[id^="stype-"]').forEach(sel => {
+  const accId = sel.id.replace('stype-', '');
+  showFields(accId, sel.value);
+});
+</script>
+{% endblock %}

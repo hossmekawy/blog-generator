@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block page_title %}Global Settings{% endblock %}
+
+{% block content %}
+<div class="card form-card">
+  <form method="POST">
+    <div class="form-section">
+      <h3 class="section-title">AI & Generation</h3>
+      {% for field in schema if field.key in ['default_ai_provider','words_min','words_max'] %}
+      <div class="form-group">
+        <label class="form-label">{{ field.label }}</label>
+        {% if field.type == 'select' %}
+        <select name="{{ field.key }}" class="form-select">
+          {% for opt in field.options %}
+          <option value="{{ opt }}" {{ 'selected' if current[field.key] == opt }}>{{ opt }}</option>
+          {% endfor %}
+        </select>
+        {% else %}
+        <input type="{{ field.type }}" name="{{ field.key }}" class="form-input"
+               value="{{ current[field.key] }}"
+               {% if field.type == 'number' %}min="1"{% endif %}>
+        {% endif %}
+        {% if field.help is defined %}<p class="form-hint">{{ field.help }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="form-section">
+      <h3 class="section-title">Trend Scraping</h3>
+      {% for field in schema if field.key == 'trend_cache_ttl' %}
+      <div class="form-group">
+        <label class="form-label">{{ field.label }}</label>
+        <input type="number" name="{{ field.key }}" class="form-input"
+               value="{{ current[field.key] }}" min="60">
+        {% if field.help is defined %}<p class="form-hint">{{ field.help }}</p>{% endif %}
+      </div>
+      {% endfor %}
+      <div class="form-group">
+        <label class="form-label">Clear Trend Cache</label>
+        <button type="button" class="btn btn-ghost" onclick="clearCache()">Clear All Cached Trends</button>
+        <p class="form-hint">Forces the next generation cycle to re-scrape all trend sources.</p>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <h3 class="section-title">Key Rotation & Publishing</h3>
+      {% for field in schema if field.key in ['max_key_fails','publish_retry_count'] %}
+      <div class="form-group">
+        <label class="form-label">{{ field.label }}</label>
+        <input type="number" name="{{ field.key }}" class="form-input"
+               value="{{ current[field.key] }}" min="1">
+        {% if field.help is defined %}<p class="form-hint">{{ field.help }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="form-section">
+      <h3 class="section-title">Image APIs</h3>
+      <p class="text-muted text-sm mb-3">
+        Configure image API keys in your <code>.env</code> file
+        (<code>UNSPLASH_ACCESS_KEY</code>, <code>PEXELS_API_KEY</code>, <code>PIXABAY_API_KEY</code>).
+        If none are set, a generated placeholder image is used.
+      </p>
+      <div class="info-box">
+        <div class="info-row"><span>Unsplash</span>
+          <strong>{{ 'Configured ✓' if unsplash_key else 'Not set' }}</strong></div>
+        <div class="info-row"><span>Pexels</span>
+          <strong>{{ 'Configured ✓' if pexels_key else 'Not set' }}</strong></div>
+        <div class="info-row"><span>Pixabay</span>
+          <strong>{{ 'Configured ✓' if pixabay_key else 'Not set' }}</strong></div>
+      </div>
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Save Settings</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function clearCache() {
+  try {
+    const r = await fetch('/trends/fetch?force=1&category=Technology');
+    showToast('success', 'Trend cache cleared.');
+  } catch(e) {
+    showToast('error', e.message);
+  }
+}
+</script>
+{% endblock %}

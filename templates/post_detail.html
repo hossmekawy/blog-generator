@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}{{ post.title | truncate(50) }}{% endblock %}
+{% block page_title %}Post Detail{% endblock %}
+
+{% block topbar_actions %}
+  <a href="javascript:history.back()" class="btn btn-ghost">← Back</a>
+  {% if post.status == 'draft' %}
+  <button class="btn btn-primary" onclick="publishPost({{ post.id }}, this)">Publish Now</button>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="two-col-grid">
+  <!-- Post metadata -->
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Metadata</h2>
+      <span class="badge badge-{{ post.status }}">{{ post.status }}</span>
+    </div>
+    <div class="meta-list">
+      <div class="meta-row"><span>Title</span><strong>{{ post.title or '—' }}</strong></div>
+      <div class="meta-row"><span>Slug</span><code class="text-mono">{{ post.slug or '—' }}</code></div>
+      <div class="meta-row"><span>Category</span><span class="badge badge-category">{{ post.category }}</span></div>
+      <div class="meta-row"><span>Read Time</span><span>{{ post.read_time or '—' }}</span></div>
+      <div class="meta-row"><span>Author</span><span>{{ post.author_name }} · {{ post.author_role }}</span></div>
+      <div class="meta-row"><span>Account</span>
+        <a href="{{ url_for('accounts.edit', account_id=post.account_id) }}" class="link-primary">
+          {{ post.account.name if post.account else '—' }}
+        </a>
+      </div>
+      <div class="meta-row"><span>Trend Topic</span><span>{{ post.trend_topic or '—' }}</span></div>
+      <div class="meta-row"><span>Created</span><span>{{ post.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</span></div>
+      {% if post.published_at %}
+      <div class="meta-row"><span>Published</span><span>{{ post.published_at.strftime('%Y-%m-%d %H:%M UTC') }}</span></div>
+      {% endif %}
+    </div>
+
+    {% if post.summary %}
+    <div class="p-4 border-top">
+      <div class="text-muted text-sm mb-1">SEO Summary</div>
+      <p class="text-sm">{{ post.summary }}</p>
+    </div>
+    {% endif %}
+
+    {% if post.image_base64 %}
+    <div class="p-4 border-top">
+      <div class="text-muted text-sm mb-2">Featured Image</div>
+      <img src="{{ post.image_base64 }}" alt="Featured image" class="post-thumb">
+    </div>
+    {% endif %}
+
+    {% if post.error_message %}
+    <div class="p-4 border-top">
+      <div class="text-danger text-sm"><strong>Error:</strong> {{ post.error_message }}</div>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Content preview -->
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Content Preview</h2>
+      <button class="btn btn-sm btn-ghost" onclick="copyContent()">Copy HTML</button>
+    </div>
+    <div id="postContent" class="post-content-preview prose p-4">
+      {{ post.content | safe if post.content else '<p class="text-muted">No content generated.</p>' }}
+    </div>
+  </div>
+</div>
+
+<!-- Publish result -->
+<div id="publishResult" class="mt-3" style="display:none"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function publishPost(postId, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Publishing…';
+  const result = document.getElementById('publishResult');
+  try {
+    const r = await fetch(`/generate/post/${postId}/publish`, {method: 'POST'});
+    const d = await r.json();
+    result.style.display = 'block';
+    if (d.success) {
+      result.innerHTML = '<div class="flash flash-success">Post published successfully!</div>';
+      btn.textContent = '✓ Published';
+      showToast('success', 'Published!');
+    } else {
+      result.innerHTML = '<div class="flash flash-error">Publish failed — check Logs for details.</div>';
+      btn.disabled = false;
+      btn.textContent = 'Publish Now';
+    }
+  } catch(e) {
+    btn.disabled = false;
+    btn.textContent = 'Publish Now';
+    showToast('error', e.message);
+  }
+}
+
+function copyContent() {
+  const html = document.getElementById('postContent').innerHTML;
+  navigator.clipboard.writeText(html).then(() => showToast('success', 'HTML copied to clipboard!'));
+}
+</script>
+{% endblock %}

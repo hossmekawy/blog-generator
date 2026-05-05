@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Accounts{% endblock %}
+{% block page_title %}Company Accounts{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{{ url_for('accounts.create') }}" class="btn btn-primary">+ New Account</a>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">All Accounts <span class="badge badge-info">{{ accounts | length }}</span></h2>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Account</th>
+          <th>Category</th>
+          <th>AI Provider / Model</th>
+          <th>Schedule</th>
+          <th>Endpoint</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for acc in accounts %}
+        <tr>
+          <td>
+            <div class="fw-600">{{ acc.name }}</div>
+            <div class="text-muted text-sm">{{ acc.author_name }} · {{ acc.author_role }}</div>
+          </td>
+          <td>
+            <div class="cats-list">
+              {% for cat in acc.category_list %}
+              <span class="badge badge-category">{{ cat }}</span>
+              {% endfor %}
+            </div>
+          </td>
+          <td>
+            <div>{{ providers[acc.ai_provider]['label'] if acc.ai_provider in providers else acc.ai_provider }}</div>
+            <div class="text-mono text-sm text-muted">{{ acc.ai_model }}</div>
+            {% if acc.language and acc.language != 'en' %}
+            <div class="text-sm text-muted">🌐 {{ acc.language | upper }}</div>
+            {% endif %}
+          </td>
+          <td>
+            {% set s = acc.schedule_dict %}
+            {% if s.type and s.type != 'disabled' %}
+              <span class="badge badge-info">{{ s.type | replace('_', ' ') }}</span>
+              {% if s.time %}<div class="text-muted text-sm">at {{ s.time }}</div>{% endif %}
+            {% else %}
+              <span class="text-muted">Disabled</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if acc.api_endpoint %}
+              <span class="text-mono text-sm">{{ acc.api_endpoint | truncate(35) }}</span>
+              <button class="btn btn-xs btn-ghost ml-1"
+                      onclick="testConnection({{ acc.id }}, this)">Test</button>
+            {% else %}
+              <span class="text-muted">Not configured</span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge {{ 'badge-published' if acc.active else 'badge-failed' }}">
+              {{ 'Active' if acc.active else 'Inactive' }}
+            </span>
+          </td>
+          <td>
+            <div class="action-group">
+              <a href="{{ url_for('accounts.edit', account_id=acc.id) }}" class="btn btn-xs btn-ghost">Edit</a>
+              <form method="POST" action="{{ url_for('accounts.toggle', account_id=acc.id) }}" style="display:inline">
+                <button class="btn btn-xs btn-ghost">{{ 'Deactivate' if acc.active else 'Activate' }}</button>
+              </form>
+              <form method="POST" action="{{ url_for('accounts.delete', account_id=acc.id) }}" style="display:inline"
+                    onsubmit="return confirm('Delete account \'{{ acc.name | e }}\'? This also deletes all its posts and logs.')">
+                <button class="btn btn-xs btn-danger">Delete</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="7" class="empty-row">
+            No accounts yet. <a href="{{ url_for('accounts.create') }}">Create your first account →</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function testConnection(accountId, btn) {
+  btn.disabled = true;
+  btn.textContent = '…';
+  try {
+    const r = await fetch(`/accounts/${accountId}/test-connection`, {method: 'POST'});
+    const d = await r.json();
+    showToast(d.success ? 'success' : 'error', d.message);
+  } catch(e) {
+    showToast('error', e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Test';
+  }
+}
+</script>
+{% endblock %}
